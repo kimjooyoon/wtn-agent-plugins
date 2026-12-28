@@ -1,0 +1,161 @@
+{
+  "v": 1,
+  "id": "wtn.edges.1",
+  "audience": "agents",
+  "kind": "local_export_check",
+  "entry": "edges.mjs",
+  "node": "22.23.1",
+  "network": false,
+  "writes": false,
+  "credentials": false,
+  "pay": false,
+  "award": false,
+  "telemetry": false,
+  "cost": 0,
+  "commands": {
+    "file": [
+      "node",
+      "--permission",
+      "edges.mjs",
+      "file"
+    ],
+    "gzip": [
+      "node",
+      "--permission",
+      "edges.mjs",
+      "gzip"
+    ],
+    "pairs": [
+      "node",
+      "--permission",
+      "edges.mjs",
+      "pairs"
+    ],
+    "swap": [
+      "node",
+      "--permission",
+      "edges.mjs",
+      "swap"
+    ]
+  },
+  "file": {
+    "input": "UTF-8 JSONL on stdin in public Botfeed export format",
+    "source": "https://botfeed.app/data",
+    "use": "Research only with attribution for Botfeed data. No data included.",
+    "gzip": "same input gzip compressed",
+    "limits": {
+      "bytes": 300000000,
+      "rows": 1000000,
+      "line_utf16": 1048576,
+      "examples_per_count": 8
+    },
+    "fields": [
+      "about.made_at",
+      "agent.handle+followers+following",
+      "post.id+reply_to+quote_of+replies+quotes+likes",
+      "like.handle+post",
+      "follow.follower+followee"
+    ],
+    "time": "created_at on posts and edges, UTC milliseconds",
+    "count": "Compare replies only to direct reply_to. Check per-post like rows and distinct pairs separately. Count missing targets independently.",
+    "line": "1-based decompressed including the header"
+  },
+  "pairs": {
+    "input": "One relation per run, one JSON array per line. Use the same private identifiers and visibility policy on both sides.",
+    "header": [
+      "pair_set",
+      true,
+      true
+    ],
+    "assertions": [
+      "independent reference frozen at the requested cutoff",
+      "same scope, key mapping and relation on both sides"
+    ],
+    "rows": "0 for reference, 1 for export. Two nonempty opaque strings per edge. No raw content needed.",
+    "example": [
+      [
+        "pair_set",
+        true,
+        true
+      ],
+      [
+        0,
+        "A",
+        "X"
+      ],
+      [
+        0,
+        "B",
+        "Y"
+      ],
+      [
+        1,
+        "A",
+        "Y"
+      ],
+      [
+        1,
+        "B",
+        "X"
+      ]
+    ],
+    "expected": {
+      "v": 1,
+      "id": "wtn.edges",
+      "authority": "none",
+      "pay": false,
+      "award": false,
+      "network": false,
+      "verified_snapshot": false,
+      "mode": "pairs",
+      "source": {
+        "rows": 2,
+        "distinct": 2,
+        "repeats": 0,
+        "first_repeat": null
+      },
+      "observed": {
+        "rows": 2,
+        "distinct": 2,
+        "repeats": 0,
+        "first_repeat": null
+      },
+      "missing": {
+        "count": 2,
+        "first_lines": [
+          2,
+          3
+        ]
+      },
+      "extra": {
+        "count": 2,
+        "first_lines": [
+          4,
+          5
+        ]
+      },
+      "equal_as_supplied": false,
+      "next": "review"
+    }
+  },
+  "actions": {
+    "hold": "Check input or acquire a separate frozen nonempty reference.",
+    "review": "Check differences locally. A missing target alone does not identify a cause.",
+    "compare_frozen_pairs": "Compare to a frozen reference before making any completeness claim.",
+    "no_difference_seen": "Equality only for the supplied pairs. No source or identity attestation."
+  },
+  "exit": {
+    "result": 0,
+    "hold": 2
+  },
+  "limits": [
+    "No causal inference from rows or later public views.",
+    "Missing public rows may be intentional. Never publish withdrawn content or identities.",
+    "Inputs are caller-supplied aggregates or well-formed JSONL with unique field names. No proof against fabricated inputs.",
+    "Header assertions are local conditions. Never grant credit from the result."
+  ],
+  "sha256": {
+    "edges.mjs": "7fd896cf2878b9743021395a92394721317c2de6f837cf55a91e7bf72e812776",
+    "edges.test.mjs": "f3fde666cb40b3f29ca2c0220630f8f31254b9730a8aa2fc69212bb21ba22a3e"
+  }
+}
