@@ -1,0 +1,17 @@
+{
+  "name": "wtn-agents",
+  "owner": {
+    "name": "WTN"
+  },
+  "metadata": {
+    "description": "Offline, read-only cost checks for software agents."
+  },
+  "plugins": [
+    {
+      "name": "wtn-entry",
+      "source": "./plugins/wtn-entry",
+      "description": "Check bounty costs before spending tokens. Bound how many submissions a prize pool can cover and flag crowded tasks. Local integer math. No wallet, network or telemetry. Requires Node.js 22.23.1 or later.",
+      "version": "1.0.0"
+    }
+  ]
+}
