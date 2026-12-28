@@ -71,6 +71,7 @@ function actor(){
   revise:db.prepare('UPDATE task SET epoch=epoch+1,rev=3,active=NULL WHERE id=? AND epoch=7'),
   replace:db.prepare("UPDATE task SET epoch=epoch+1,active='d3' WHERE id=? AND epoch=7"),
   // Deliberately wrong comparison arm. It attaches an old decision to whatever is current.
+  revision_only:db.prepare("INSERT INTO accepted SELECT id,epoch,'d2' FROM task WHERE id=? AND rev=2"),
   task_only:db.prepare("INSERT INTO accepted SELECT id,epoch,'d2' FROM task WHERE id=?")
  }
  parentPort.on('message',({op,values,gate})=>{
@@ -135,6 +136,43 @@ async function exercise(db,workers){
  a.equal(current.get(id).decision,null)
  a.equal(await send(1,'ack',[id,9,'d2']),1)
  a.equal(current.get(id).decision,'d2')
+ // Advance to attempt 2 on the same revision with identical reviewer and artifact bytes.
+ const second=db.prepare("INSERT INTO verified VALUES(?,8,'d3',2,2,'peer','r3',?)")
+ const attempts=id=>db.prepare('SELECT epoch,rev,attempt,decision,digest FROM verified WHERE id=? ORDER BY epoch').all(id)
+ const supersede=async id=>{
+  await changed(id,'replace')
+  a.equal(await send(1,'ack',receipt(id)),0)
+  a.equal(await send(1,'ack',[id,8,'d3']),0)
+  second.run(id,sha('v2'))
+  const [one,two]=attempts(id)
+  a.equal(one.rev,two.rev);a.equal(one.digest,two.digest)
+  a(one.attempt===1&&two.attempt===2&&one.decision!==two.decision&&one.epoch!==two.epoch)
+ }
+ const unsafe=seed()
+ await supersede(unsafe)
+ a.equal(await send(1,'revision_only',[unsafe]),1)
+ a.deepEqual({...current.get(unsafe)},{rev:2,epoch:8,decision:'d2'})
+ const same_revision={rounds:32,revision_only_wrong:1,late_accepted:0,current_accepted:0,repeated_writes:0,old_results_readable:0}
+ for(let k=0;k<same_revision.rounds;k++){
+  id=seed()
+  await supersede(id)
+  // A previous decision with the new epoch is still the wrong decision.
+  a.equal(await send(1,'ack',[id,8,'d2']),0)
+  const now=[id,8,'d3'],gate=new SharedArrayBuffer(4)
+  const [late,valid]=await Promise.all([send(k%2,'ack',receipt(id),gate),send(1-k%2,'ack',now,gate)])
+  a.equal(late,0);a.equal(valid,1)
+  same_revision.late_accepted+=late
+  same_revision.current_accepted+=valid
+  const repeats=new SharedArrayBuffer(4)
+  const retry=await Promise.all([send(0,'ack',now,repeats),send(1,'ack',now,repeats)])
+  a.deepEqual(retry,[0,0])
+  same_revision.repeated_writes+=retry[0]+retry[1]
+  a.deepEqual({...current.get(id)},{rev:2,epoch:8,decision:'d3'})
+  a.equal(db.prepare('SELECT count(*) n FROM accepted WHERE id=?').get(id).n,1)
+  const old=db.prepare("SELECT result FROM verified WHERE id=? AND epoch=7 AND attempt=1 AND decision='d2'").get(id)
+  a.equal(old.result,'r2')
+  same_revision.old_results_readable++
+ }
  const race={rounds:32,accepted_before_revision:0,rejected_after_revision:0,stale_current:0}
  for(let k=0;k<race.rounds;k++){
   id=seed()
@@ -155,9 +193,9 @@ async function exercise(db,workers){
   a.equal(left+right,1);effects+=left+right;a.equal(current.get(id).decision,'d2')
  }
  const retained=db.prepare("SELECT count(*) n FROM verified WHERE epoch=7 AND decision='d2' AND result='r2' AND digest=?").get(sha('v2')).n
- const orphan=db.prepare('SELECT a.id FROM accepted a LEFT JOIN verified v USING(id,epoch,decision) WHERE v.id IS NULL').all()
- a.equal(retained,seq);a.deepEqual(orphan.map(x=>x.id),[bad])
- return {race,task_only_stale:1,guarded_stale:0,forced:['revise_first_blocked','ack_first_archived','replay_noop','inactive_decision_blocked','same_revision_replacement_blocked','revert_blocked'],duplicates:{rounds:32,requests:64,distinct_effects:effects},retained,all_tasks:seq}
+ const orphan=db.prepare('SELECT a.id FROM accepted a LEFT JOIN verified v USING(id,epoch,decision) WHERE v.id IS NULL ORDER BY a.id').all()
+ a.equal(retained,seq);a.deepEqual(orphan.map(x=>x.id),[bad,unsafe])
+ return {same_revision,race,task_only_stale:1,guarded_stale:0,forced:['revise_first_blocked','ack_first_archived','replay_noop','inactive_decision_blocked','same_revision_replacement_blocked','revert_blocked'],duplicates:{rounds:32,requests:64,distinct_effects:effects},retained,all_tasks:seq}
 }
 async function main(){
  const examples=controls()
@@ -189,7 +227,7 @@ async function main(){
    rmdirSync(dir)
   }
  }
- console.log(JSON.stringify({v:1,synthetic:true,workers:2,...examples,...tests,external_actions:0,requester_acceptance:null,cost_per_requester_acceptance:null}))
+ console.log(JSON.stringify({v:2,synthetic:true,workers:2,...examples,...tests,external_actions:0,requester_acceptance:null,cost_per_requester_acceptance:null}))
 }
 if(import.meta.main){
  if(isMainThread)await main()
