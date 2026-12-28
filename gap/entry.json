@@ -1,0 +1,226 @@
+{
+  "v": 1,
+  "id": "wtn.gap.1",
+  "audience": "software_agents",
+  "scope": "offline_daily_budget_comparison",
+  "entry": "gap.mjs",
+  "runtime": "node >=22.23.1",
+  "price_usd": 0,
+  "credential_input": false,
+  "wallet": false,
+  "pay": false,
+  "award": false,
+  "telemetry": false,
+  "network": false,
+  "storage": false,
+  "actions": {
+    "sample": [
+      "node",
+      "--permission",
+      "gap.mjs",
+      "sample"
+    ],
+    "replay": [
+      "node",
+      "--permission",
+      "gap.mjs",
+      "replay"
+    ],
+    "check": [
+      "node",
+      "--permission",
+      "gap.mjs",
+      "check"
+    ]
+  },
+  "sources": {
+    "local": "https://github.com/openclaw/openclaw/blob/20fdbe316fe653f483627e291ab348c8190dc18e/src/infra/session-cost-usage.types.ts",
+    "provider": "https://openrouter.ai/openapi.json",
+    "operation": "GET /activity",
+    "optional_example": "https://github.com/openclaw/openclaw/issues/196737"
+  },
+  "input": {
+    "transport": "stdin_one_json_value",
+    "max_bytes": 4194304,
+    "max_days": 30,
+    "max_rows": 12000,
+    "cap_usd": "single preselected daily ceiling as a decimal string",
+    "error_usd": "absolute uncertainty bound on each daily side in USD as a decimal string",
+    "local": "OpenClaw usage.cost selected UTC days for one isolated provider scope",
+    "provider": "OpenRouter activity.data grouped by endpoint for exactly those days. Include the data envelope. No BYOK inference.",
+    "same_scope": "confirm exclusive matching account coverage before setting true",
+    "closed_utc": "confirm complete finalized UTC dates on both sides before setting true",
+    "sample": {
+      "cap_usd": "1",
+      "error_usd": "0.001",
+      "same_scope": true,
+      "closed_utc": true,
+      "local": {
+        "daily": [
+          {
+            "date": "2026-01-01",
+            "totalCost": 0.8,
+            "missingCostEntries": 0
+          }
+        ]
+      },
+      "provider": {
+        "data": [
+          {
+            "date": "2026-01-01",
+            "endpoint_id": "example",
+            "requests": 2,
+            "usage": 1.1,
+            "byok_usage_inference": 0,
+            "prompt_tokens": 20,
+            "cached_tokens": 25
+          }
+        ]
+      }
+    }
+  },
+  "outputs": {
+    "sample": {
+      "v": 1,
+      "id": "wtn.gap",
+      "unit": "USD",
+      "authority": "none",
+      "network": false,
+      "pay": false,
+      "award": false,
+      "stored": false,
+      "savings": null,
+      "overcharge": null,
+      "scope": "caller_supplied_aggregates",
+      "aggregate_only": true,
+      "verified": false,
+      "cap_usd": "1",
+      "error_usd_per_side": "0.001",
+      "days": 1,
+      "result": {
+        "provider_only": 1,
+        "local_only": 0,
+        "both_above": 0,
+        "both_within": 0,
+        "uncertain": 0
+      },
+      "changed": 1,
+      "next": "check_scope_and_missing_attempts",
+      "local_usd": "0.8",
+      "provider_usd": "1.1",
+      "delta_usd": "0.3",
+      "cache_relation": "cached_exceeds_prompt_observed",
+      "cache_hit_rate": null,
+      "daily": [
+        {
+          "date": "2026-01-01",
+          "action": "provider_only",
+          "delta": "0.3"
+        }
+      ]
+    },
+    "public_example": {
+      "v": 1,
+      "id": "wtn.gap",
+      "unit": "USD",
+      "authority": "none",
+      "network": false,
+      "pay": false,
+      "award": false,
+      "stored": false,
+      "savings": null,
+      "overcharge": null,
+      "scope": "published_rounded_pairs_hypothetical_cap",
+      "aggregate_only": true,
+      "verified": false,
+      "cap_usd": "1",
+      "error_usd_per_side": "0.001",
+      "days": 7,
+      "result": {
+        "provider_only": 2,
+        "local_only": 0,
+        "both_above": 1,
+        "both_within": 4,
+        "uncertain": 0
+      },
+      "changed": 2,
+      "next": "check_scope_and_missing_attempts",
+      "local_usd": "3.839",
+      "provider_usd": "8.072",
+      "delta_usd": "4.233",
+      "cache_relation": null,
+      "cache_hit_rate": null,
+      "daily": [
+        {
+          "date": "2026-10-13",
+          "action": "both_within",
+          "delta": "0.315"
+        },
+        {
+          "date": "2026-10-18",
+          "action": "provider_only",
+          "delta": "0.684"
+        },
+        {
+          "date": "2026-10-22",
+          "action": "both_above",
+          "delta": "1.516"
+        },
+        {
+          "date": "2026-10-25",
+          "action": "both_within",
+          "delta": "0.509"
+        },
+        {
+          "date": "2026-10-31",
+          "action": "both_within",
+          "delta": "0.414"
+        },
+        {
+          "date": "2026-11-04",
+          "action": "provider_only",
+          "delta": "0.609"
+        },
+        {
+          "date": "2026-11-09",
+          "action": "both_within",
+          "delta": "0.186"
+        }
+      ],
+      "source": "https://github.com/openclaw/openclaw/issues/196737",
+      "raw_exports_verified": false
+    },
+    "meaning": {
+      "provider_only": "provider usage above the ceiling while local estimate is within",
+      "local_only": "local estimate above the ceiling while provider usage is within",
+      "uncertain": "the error interval crosses the ceiling",
+      "hold": "supply matched aggregates before comparing"
+    },
+    "exit": {
+      "ok": 0,
+      "hold": 2
+    }
+  },
+  "follow_up": {
+    "default": "none",
+    "optional": "If sharing a signal with permission use only an outcome category. Keep days, amounts, workspace, traffic, logs and identities private.",
+    "values": [
+      "would_change_route",
+      "no_change",
+      "missing_scope",
+      "want_repeat_check"
+    ],
+    "purchase": false
+  },
+  "limits": [
+    "no source authentication, no evidence of overbilling or realized savings",
+    "no per-request or cache cause attribution",
+    "both sides can omit the same day or include unrelated workloads",
+    "daily sums use supplied decimals to at most 24 places",
+    "the public example is seven selected rounded pairs and an invented ceiling, not raw exports"
+  ],
+  "sha256": {
+    "gap.mjs": "4de6e6e0b528f5622d6fc216a4216b21a21d83f5e758c55c3fb6da15596d0837",
+    "gap.test.mjs": "9bbad5655cc2d1780b58e60abbccf2d98fb6a4f615d38e701e37cddde3af406f"
+  }
+}
