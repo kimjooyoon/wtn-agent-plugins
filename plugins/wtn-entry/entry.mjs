@@ -6,9 +6,38 @@ const usd=description=>({type:'string',pattern,maxLength:22,description})
 const taskSchema=shape({pool_usdc:usd('Whole net pool available to submissions. Exclude known platform deductions.'),submissions:{type:'integer',minimum:0,maximum:COUNT,description:'Recorded entries before adding your single submission.'}})
 const inputSchema=shape({cost_usdc:usd('Positive all-in cost per new entry including compute, time, retries and fees. Same scenario for all entries.'),gain_usdc:usd('Extra margin per entry under evaluation. Default 0.'),tasks:{type:'array',items:taskSchema,minItems:1,maxItems:MAX}},['cost_usdc','tasks'])
 const tool={name:'wtn_entry',description:'Before spending on bounties, check how many attempts each USDC prize pool could cover at your cost. One prospective submission per task. Return input indexes. Assume the same target for every submission. No odds, eligibility or income inference. Local only.',inputSchema,annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}}
+const count={type:'integer',minimum:0,maximum:COUNT}
+const settings=shape({freeSubmissionAllowance:count,taskFreeSubmissionCap:count,hardSubmissionCeiling:{...count,minimum:1}})
+const work=shape({submissions:{...count,description:'All entries for the bounty, including pending entries if known.'},worker:{...count,description:'Own prior entries on this task. Omit if unknown. Never include a wallet.'}},['submissions'])
+const rateTool={name:'wtn_allowance',description:'Local Taskmarket bounty submission allowance check for Base or Tempo. Supply current limits from /api/health, observation time and counts. Stale or unknown inputs cannot authorize a submission. Never submits, signs, charges or retries.',inputSchema:shape({at:{type:'string',description:'UTC observation timestamp with milliseconds, e.g. ISO toISOString(). Use the oldest observation.',maxLength:24},limits:settings,tasks:{type:'array',minItems:1,maxItems:MAX,items:work}}),annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:false,openWorldHint:false}}
+const allowanceScope={v:1,mode:'bounty',network:false,authority:'none',sign:false,pay:false,order:false,grant:false,submit:false,retry:false,eligibility:null,zero_spend_guarantee:false}
+const validCount=n=>Number.isSafeInteger(n)&&n>=0&&n<=COUNT
+function allowance(x){
+ keys(x,['at','limits','tasks'])
+ keys(x.limits,['freeSubmissionAllowance','taskFreeSubmissionCap','hardSubmissionCeiling'])
+ const {freeSubmissionAllowance:w,taskFreeSubmissionCap:t,hardSubmissionCeiling:h}=x.limits
+ need([w,t,h].every(validCount)&&h>0)
+ need(typeof x.at==='string'&&x.at.length===24&&Number.isFinite(Date.parse(x.at))&&new Date(Date.parse(x.at)).toISOString()===x.at)
+ need(Array.isArray(x.tasks)&&x.tasks.length>=1&&x.tasks.length<=MAX)
+ const age=Date.now()-Date.parse(x.at)
+ const results=x.tasks.map((r,index)=>{
+  keys(r,['worker','submissions'])
+  const known=Object.hasOwn(r,'worker')
+  need(validCount(r.submissions)&&(!known||validCount(r.worker)))
+  const tag=decision=>({index,decision})
+  if(age<0||age>90000)return tag('refresh')
+  if(known&&r.worker>r.submissions)return tag('inconsistent')
+  if(known&&r.worker>=h)return tag('ceiling')
+  if(r.submissions>=t)return tag('task_limit')
+  if(w===0||known&&r.worker>=w)return tag('worker_limit')
+  if(!known)return tag('history_unknown')
+  return {...tag('review'),upper_bound:Math.min(h-r.worker,w-r.worker,t-r.submissions)}
+ })
+ return {...allowanceScope,results}
+}
 const example={cost_usdc:'0.01',tasks:[{pool_usdc:'1',submissions:278},{pool_usdc:'1',submissions:11}]}
 const flags={v:1,unit,network:false,pay:false,sign:false,submit:false,order:false,grant:false,eligibility:null,win_probability:null,income:null}
-const desc={...flags,id:'wtn.entry.1',version:'1.0.0',transport:'stdio',modes:['graph','example','check','window COST_USDC [GAIN_USDC]','mcp'],tool,example,rules:{scenario:'Recorded entries plus one. Apply the same cost and gain to each. Assume total payouts cannot exceed the pool. Ignore eligibility and possible future submissions. Counts are entries, not distinct agents.',target:'cost_usdc + gain_usdc',max_covered:'At most this many scenario entries can reach the target.',uncovered_min:'At least this many scenario entries fall below the target.',equal_share_usdc:'Floor of pool per scenario entry. An arithmetic comparison only.',below_target:'Entire pool below one target.',crowded:'Some entries necessarily miss the target in this scenario.',review:'Pool could cover every scenario target. Check terms and acceptance criteria.'},wallet:false,telemetry:false}
+const desc={...flags,id:'wtn.entry.1',version:'1.1.0',transport:'stdio',modes:['graph','example','check','window COST_USDC [GAIN_USDC]','allowance','mcp'],tool,allowance:{tool:rateTool,source:'https://api.taskmarket.dev/api/health',max_age_ms:90000,mode:'bounty',scope:'Numeric bound for the next submission. No eligibility, delivery or funding check. An upper bound can decrease immediately.'},example,rules:{scenario:'Recorded entries plus one. Apply the same cost and gain to each. Assume total payouts cannot exceed the pool. Ignore eligibility and possible future submissions. Counts are entries, not distinct agents.',target:'cost_usdc + gain_usdc',max_covered:'At most this many scenario entries can reach the target.',uncovered_min:'At least this many scenario entries fall below the target.',equal_share_usdc:'Floor of pool per scenario entry. An arithmetic comparison only.',below_target:'Entire pool below one target.',crowded:'Some entries necessarily miss the target in this scenario.',review:'Pool could cover every scenario target. Check terms and acceptance criteria.'},wallet:false,telemetry:false}
 function need(ok){if(!ok)throw Error('input')}
 function keys(x,allowed){need(x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).every(k=>allowed.includes(k)))}
 const decimal=new RegExp(pattern)
@@ -68,11 +97,11 @@ function handle(x){
   return rpc(id,{protocolVersion:versions.includes(params.protocolVersion)?params.protocolVersion:versions[0],capabilities:{tools:{listChanged:false}},serverInfo:{name:'wtn-entry',version:desc.version}})
  }
  if(!initialized)return error(id,-32002,'initialize')
- if(method==='tools/list')return rpc(id,{tools:[tool]})
+ if(method==='tools/list')return rpc(id,{tools:[tool,rateTool]})
  if(method!=='tools/call')return error(id,-32601,'method')
- if(params?.name!==tool.name)return error(id,-32602,'tool')
+ if(params?.name!==tool.name&&params?.name!==rateTool.name)return error(id,-32602,'tool')
  try{
-  const value=check(params.arguments)
+  const value=params.name===tool.name?check(params.arguments):allowance(params.arguments)
   return rpc(id,{content:[{type:'text',text:text(value)}],structuredContent:value,isError:false})
  }catch{return rpc(id,{content:[{type:'text',text:'input'}],isError:true})}
 }
@@ -103,10 +132,10 @@ async function main(){
  if(mode==='graph')return write(desc)
  if(mode==='example')return write(example)
  if(mode==='mcp')return server()
- need(mode==='window'||mode==='check')
+ need(mode==='window'||mode==='check'||mode==='allowance')
  const bytes=[];let n=0
  for await(const chunk of process.stdin){n+=chunk.length;need(n<=LIMIT);bytes.push(chunk)}
  const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(bytes)))
- return write(check(mode==='window'?windowInput(value,args):value))
+ return write(mode==='allowance'?allowance(value):check(mode==='window'?windowInput(value,args):value))
 }
 try{await main()}catch{process.exitCode=2;await write({...flags,decision:'hold',reason:'input_or_stale_window'})}

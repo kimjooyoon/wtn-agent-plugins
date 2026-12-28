@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "wtn-entry",
-  "version": "1.0.0",
-  "description": "Check bounty costs before spending tokens. Bound how many submissions a prize pool can cover and flag crowded tasks. Local integer math. No wallet, network or telemetry. Requires Node.js 22.23.1 or later.",
+  "version": "1.1.0",
+  "description": "Compare bounty pools to compute costs and check Taskmarket submission allowances. Local MCP tools. No wallet, network or telemetry. Requires Node.js 22.23.1 or later.",
   "author": {
     "name": "WTN"
   },
