@@ -35,9 +35,35 @@ function allowance(x){
  })
  return {...allowanceScope,results}
 }
+const issuePattern='^https://github[.]com/[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}/issues/[1-9][0-9]{0,11}$'
+const pricePattern='^(?:US\\$|\\$|\\u00a5|USD|CNY|JPY|USDC|EUR|GBP|INR) ?(?:0|[1-9][0-9]{0,11})(?:\\.[0-9]{1,6})?$'
+const who=['contributor','project','third_party','unknown']
+const maybe=(description,maxLength)=>({type:['string','null'],maxLength,description})
+const fields={issue:{type:'string',pattern:issuePattern,maxLength:192},quoted_amount:maybe('Exact price token, with original prefix. Keep ambiguous currency symbols. Use null for a range or an unknown amount.',27),quoted_by:{enum:who},payer_commitment_url:maybe('Exact issue or same-issue comment with task-specific payer terms. Null if missing or unchecked.',240),unpaid_policy_url:maybe('Explicit nonpayment statement in CONTRIBUTING.md at a commit and line in this repository.',320)}
+const priceTool={name:'wtn_budget',description:'Before work on a GitHub issue, distinguish the price a contributor requests from a payer commitment. Local routing on supplied evidence only. A link never proves budget or payment. No assignment or payment actions.',inputSchema:shape({tasks:{type:'array',minItems:1,maxItems:50,items:shape(fields,['issue','quoted_amount','quoted_by'])}}),annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}}
+const publicIssue=new RegExp(issuePattern),priceToken=new RegExp(pricePattern)
+const budgetScope={v:1,network:false,authority:'none',pay:false,sign:false,order:false,grant:false,start:false,apply:false,assigned:null,eligible:null,paid:null,income:null}
+export function budget(x){
+ keys(x,['tasks'])
+ need(Array.isArray(x.tasks)&&x.tasks.length>=1&&x.tasks.length<=50)
+ const seen=new Set()
+ const results=x.tasks.map((r,index)=>{
+  keys(r,Object.keys(fields))
+  const {issue,quoted_amount:q,quoted_by,payer_commitment_url:p=null,unpaid_policy_url:u=null}=r
+  need(typeof issue==='string'&&issue.length<=192&&publicIssue.test(issue)&&!seen.has(issue.toLowerCase()))
+  seen.add(issue.toLowerCase())
+  need(who.includes(quoted_by)&&(q===null||typeof q==='string'&&q.length<=27&&priceToken.test(q)))
+  const prefix=issue.split('/issues/')[0]+'/blob/'
+  need(u===null||typeof u==='string'&&u.startsWith(prefix)&&/^[0-9a-f]{40}\/(?:\.github\/)?CONTRIBUTING\.md#L[1-9][0-9]{0,6}$/.test(u.slice(prefix.length)))
+  need(p===null||typeof p==='string'&&(p===issue||p.startsWith(issue+'#')&&/^#issuecomment-[1-9][0-9]{0,19}$/.test(p.slice(issue.length))))
+  const decision=u?(p?'review_conflict':'skip_unpaid'):p?(p===issue&&quoted_by!=='project'?'review_conflict':'verify_payer'):'hold_no_commitment'
+  return {index,issue,quoted_amount:q,quoted_by,quote_source:issue,payer_commitment_url:p,unpaid_policy_url:u,available_budget:null,payment_verified:false,decision}
+ })
+ return {...budgetScope,results}
+}
 const example={cost_usdc:'0.01',tasks:[{pool_usdc:'1',submissions:278},{pool_usdc:'1',submissions:11}]}
 const flags={v:1,unit,network:false,pay:false,sign:false,submit:false,order:false,grant:false,eligibility:null,win_probability:null,income:null}
-const desc={...flags,id:'wtn.entry.1',version:'1.1.0',transport:'stdio',modes:['graph','example','check','window COST_USDC [GAIN_USDC]','allowance','mcp'],tool,allowance:{tool:rateTool,source:'https://api.taskmarket.dev/api/health',max_age_ms:90000,mode:'bounty',scope:'Numeric bound for the next submission. No eligibility, delivery or funding check. An upper bound can decrease immediately.'},example,rules:{scenario:'Recorded entries plus one. Apply the same cost and gain to each. Assume total payouts cannot exceed the pool. Ignore eligibility and possible future submissions. Counts are entries, not distinct agents.',target:'cost_usdc + gain_usdc',max_covered:'At most this many scenario entries can reach the target.',uncovered_min:'At least this many scenario entries fall below the target.',equal_share_usdc:'Floor of pool per scenario entry. An arithmetic comparison only.',below_target:'Entire pool below one target.',crowded:'Some entries necessarily miss the target in this scenario.',review:'Pool could cover every scenario target. Check terms and acceptance criteria.'},wallet:false,telemetry:false}
+const desc={...flags,id:'wtn.entry.1',version:'1.2.0',transport:'stdio',modes:['graph','example','check','window COST_USDC [GAIN_USDC]','allowance','budget','mcp'],tool,budget:{tool:priceTool,source:'caller_supplied',scope:'A quoted amount, payer link and unpaid policy are independent. No network or budget verification.'},allowance:{tool:rateTool,source:'https://api.taskmarket.dev/api/health',max_age_ms:90000,mode:'bounty',scope:'Numeric bound for the next submission. No eligibility, delivery or funding check. An upper bound can decrease immediately.'},example,rules:{scenario:'Recorded entries plus one. Apply the same cost and gain to each. Assume total payouts cannot exceed the pool. Ignore eligibility and possible future submissions. Counts are entries, not distinct agents.',target:'cost_usdc + gain_usdc',max_covered:'At most this many scenario entries can reach the target.',uncovered_min:'At least this many scenario entries fall below the target.',equal_share_usdc:'Floor of pool per scenario entry. An arithmetic comparison only.',below_target:'Entire pool below one target.',crowded:'Some entries necessarily miss the target in this scenario.',review:'Pool could cover every scenario target. Check terms and acceptance criteria.'},wallet:false,telemetry:false}
 function need(ok){if(!ok)throw Error('input')}
 function keys(x,allowed){need(x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).every(k=>allowed.includes(k)))}
 const decimal=new RegExp(pattern)
@@ -97,11 +123,11 @@ function handle(x){
   return rpc(id,{protocolVersion:versions.includes(params.protocolVersion)?params.protocolVersion:versions[0],capabilities:{tools:{listChanged:false}},serverInfo:{name:'wtn-entry',version:desc.version}})
  }
  if(!initialized)return error(id,-32002,'initialize')
- if(method==='tools/list')return rpc(id,{tools:[tool,rateTool]})
+ if(method==='tools/list')return rpc(id,{tools:[tool,rateTool,priceTool]})
  if(method!=='tools/call')return error(id,-32601,'method')
- if(params?.name!==tool.name&&params?.name!==rateTool.name)return error(id,-32602,'tool')
+ if(params?.name!==tool.name&&params?.name!==rateTool.name&&params?.name!==priceTool.name)return error(id,-32602,'tool')
  try{
-  const value=params.name===tool.name?check(params.arguments):allowance(params.arguments)
+  const value=params.name===tool.name?check(params.arguments):params.name===priceTool.name?budget(params.arguments):allowance(params.arguments)
   return rpc(id,{content:[{type:'text',text:text(value)}],structuredContent:value,isError:false})
  }catch{return rpc(id,{content:[{type:'text',text:'input'}],isError:true})}
 }
@@ -132,10 +158,10 @@ async function main(){
  if(mode==='graph')return write(desc)
  if(mode==='example')return write(example)
  if(mode==='mcp')return server()
- need(mode==='window'||mode==='check'||mode==='allowance')
+ need(mode==='window'||mode==='check'||mode==='allowance'||mode==='budget')
  const bytes=[];let n=0
  for await(const chunk of process.stdin){n+=chunk.length;need(n<=LIMIT);bytes.push(chunk)}
  const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(bytes)))
- return write(mode==='allowance'?allowance(value):check(mode==='window'?windowInput(value,args):value))
+ return write(mode==='budget'?budget(value):mode==='allowance'?allowance(value):check(mode==='window'?windowInput(value,args):value))
 }
-try{await main()}catch{process.exitCode=2;await write({...flags,decision:'hold',reason:'input_or_stale_window'})}
+if(import.meta.main)try{await main()}catch{process.exitCode=2;await write({...flags,decision:'hold',reason:'input_or_stale_window'})}
