@@ -6,6 +6,9 @@
       "command": "node",
       "args": [
         "--permission",
+        "--allow-fs-read=${PLUGIN_ROOT}/guard.mjs",
+        "--import",
+        "${PLUGIN_ROOT}/guard.mjs",
         "${PLUGIN_ROOT}/entry.mjs",
         "mcp"
       ]

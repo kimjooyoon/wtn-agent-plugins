@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "wtn-entry",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Check GitHub price sources and unpaid policies, bounty costs and Taskmarket entry limits. Local MCP tools. No wallet, network or telemetry. Node.js 22.23.1 or later.",
   "author": {
     "name": "WTN"
