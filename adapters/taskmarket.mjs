@@ -1,3 +1,5 @@
+import {request} from 'node:https'
+import {Readable} from 'node:stream'
 import {fileURLToPath} from 'node:url'
 import {realpathSync} from 'node:fs'
 const api='https://api.taskmarket.dev/api/',health=api+'health'
@@ -47,8 +49,32 @@ export function summarize(pages,now=Date.now()){
  }
  return {...guard,status:'review_only',at,captured:new Date(now).toISOString(),scope:'first_page_per_chain_and_mode',allowance_source:health,limits:effective,worker_history:'unknown',groups}
 }
+function publicGet(input){
+ const u=new URL(input)
+ if(!(paths.includes(u.href))||u.username||u.password||u.hash||u.href!==input)throw Error('source')
+ const policy={servername:u.hostname,agent:false,rejectUnauthorized:true,minVersion:'TLSv1.3',maxVersion:'TLSv1.3',ecdhCurve:'X25519MLKEM768'}
+ return new Promise((resolve,reject)=>{
+  let peer
+  const req=request(u,{...policy,method:'GET',headers:{accept:'application/json','user-agent':'WTN-Entry/1.1'},signal:AbortSignal.timeout(10000)},res=>{
+   if(!peer||req.socket!==peer||res.socket!==peer){res.destroy();reject(Error('source'));return}
+   const status=res.statusCode
+   resolve({status,ok:status>=200&&status<300,headers:new Headers(res.headers),body:Readable.toWeb(res)})
+  })
+  req.once('error',reject)
+  req.once('close',()=>{if(!peer)reject(Error('source'))})
+  req.once('socket',socket=>socket.once('secureConnect',()=>{
+   try{
+    if(req.destroyed||socket.destroyed||!socket.writable||req.socket!==socket||
+     socket.authorized!==true||socket.authorizationError||socket.isSessionReused()||
+     socket.servername!==policy.servername||socket.getProtocol()!==policy.minVersion)throw Error('source')
+    peer=socket
+    req.end()
+   }catch{req.destroy(Error('source'))}
+  }))
+ })
+}
 async function page(url){
- const r=await fetch(url,{method:'GET',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(10000),headers:{accept:'application/json','user-agent':'WTN-Entry/1.1'}})
+ const r=await publicGet(url)
  const time=Date.parse(r.headers.get('date')),age=r.headers.get('age')??'0'
  if(r.status!==200||!r.headers.get('content-type')?.toLowerCase().startsWith('application/json')||!/^\d+$/.test(age)||+age>90){
   await r.body?.cancel();throw Error(r.status===402?'charge_required':r.status===429?'rate_limit':'source')

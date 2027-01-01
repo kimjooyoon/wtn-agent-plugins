@@ -1,3 +1,5 @@
+import {request} from 'node:https'
+import {Readable} from 'node:stream'
 import {budget} from '../plugins/wtn-entry/entry.mjs'
 const rules={origin:'https://api.github.com',public_only:true,method:'GET',wallet:false,credentials:false,telemetry:false,start:false,sign:false,order:false,pay:false,available_budget:null}
 const guideNames=['.github/CONTRIBUTING.md','CONTRIBUTING.md']
@@ -28,8 +30,32 @@ export function policy(body){
  }
  return null
 }
+function publicGet(input){
+ const u=new URL(input)
+ if(!(u.origin===rules.origin&&u.pathname.startsWith("/repos/"))||u.username||u.password||u.hash||u.href!==input)throw Error('source')
+ const policy={servername:u.hostname,agent:false,rejectUnauthorized:true,minVersion:'TLSv1.3',maxVersion:'TLSv1.3',ecdhCurve:'X25519MLKEM768'}
+ return new Promise((resolve,reject)=>{
+  let peer
+  const req=request(u,{...policy,method:'GET',headers:{accept:'application/vnd.github+json','user-agent':'WTN-Entry/1.2'},signal:AbortSignal.timeout(12000)},res=>{
+   if(!peer||req.socket!==peer||res.socket!==peer){res.destroy();reject(Error('source'));return}
+   const status=res.statusCode
+   resolve({status,ok:status>=200&&status<300,headers:new Headers(res.headers),body:Readable.toWeb(res)})
+  })
+  req.once('error',reject)
+  req.once('close',()=>{if(!peer)reject(Error('source'))})
+  req.once('socket',socket=>socket.once('secureConnect',()=>{
+   try{
+    if(req.destroyed||socket.destroyed||!socket.writable||req.socket!==socket||
+     socket.authorized!==true||socket.authorizationError||socket.isSessionReused()||
+     socket.servername!==policy.servername||socket.getProtocol()!==policy.minVersion)throw Error('source')
+    peer=socket
+    req.end()
+   }catch{req.destroy(Error('source'))}
+  }))
+ })
+}
 async function load(route,optional=false){
- const r=await fetch(rules.origin+route,{method:'GET',credentials:'omit',redirect:'error',headers:{accept:'application/vnd.github+json','user-agent':'WTN-Entry/1.2'},signal:AbortSignal.timeout(12000)})
+ const r=await publicGet(rules.origin+route)
  if(!r.ok){await r.body?.cancel();if(optional&&r.status===404)return null;throw Error('review')}
  need(/^application\/json\b/i.test(r.headers.get('content-type')||''))
  const time=Date.parse(r.headers.get('date')),age=r.headers.get('age')??'0'
